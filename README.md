@@ -32,10 +32,10 @@ exits with the command's own code, so it works in scripts and as a background ta
 
 ## Install
 
-Not on PyPI yet. The `longrun` command and the Python module:
+The `longrun` command and the Python module:
 
 ```sh
-pip install git+https://github.com/usestapel/stapel-longrun
+pip install stapel-longrun
 ```
 
 or, without pip, also `heavy` and `gradle-slot`:
