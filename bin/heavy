@@ -7,10 +7,13 @@
 #        HEAVY_BASE slots (default 2) open always; the others only while at least
 #        HEAVY_MIN_FREE percent of memory is free (default 25)
 #        HEAVY_NAME picks the lock family (default heavy; the gradle wrapper uses its own)
+# nested: inside a command that already holds a place, of either queue, the command
+#        runs at once: waiting there would hold one place while asking for another
 # order: first come, first served, by ticket file; tickets of dead waiters are dropped.
 # exit:  the command's own exit code; 124 if the time cap stopped it.
 case "${1:-}" in -h|--help) sed -n '2,/^# exit/s/^# \{0,1\}//p' "$0"; exit 0 ;; esac
 case "${1:--}" in -*) echo "usage: heavy <command> [args...]" >&2; exit 64 ;; esac
+[ -z "${HEAVY_HELD:-}" ] || exec "$@"
 slots=${HEAVY_SLOTS:-3}
 base=${HEAVY_BASE:-2}
 minfree=${HEAVY_MIN_FREE:-25}
@@ -82,7 +85,7 @@ while :; do
       open(my $m, ">>", $ENV{HEAVY_MARKER}); print $m "x"; close($m); unlink $ENV{HEAVY_TICKET};
       my $max = $ENV{HEAVY_MAX} + 0;
       my $p = fork(); die "fork: $!" unless defined $p;
-      if (!$p) { setpgrp(0,0); exec @ARGV or exit 127 }
+      if (!$p) { setpgrp(0,0); $ENV{HEAVY_HELD} = 1; exec @ARGV or exit 127 }
       my $timed = 0;
       $SIG{ALRM} = sub { $timed = 1; print STDERR "heavy: time cap ${max}s reached, stopping; HEAVY_MAX=SECONDS raises it, 0 lifts it\n"; kill "TERM", -$p; sleep 10; kill "KILL", -$p };
       $SIG{TERM} = $SIG{INT} = sub { kill "TERM", -$p };

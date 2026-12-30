@@ -118,6 +118,8 @@ def start(name: str, cmd: list[str], *, handoff: str | None = None, cwd: str | N
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             start_new_session=True,
+            # A detached run outlives the place its parent holds in the heavy queue.
+            env={k: v for k, v in os.environ.items() if k != "HEAVY_HELD"},
         )
     finally:
         os.close(lock)

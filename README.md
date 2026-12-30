@@ -115,7 +115,8 @@ Settings are environment variables, listed by `heavy --help`. One command may
 hold a place for an hour; then it is stopped with exit code 124. For a longer
 build set `HEAVY_MAX=7200` (seconds) or `HEAVY_MAX=0` (no cap) before `longrun`
 or `heavy`; waiting in the queue does not count. `gradle-slot ./gradlew ...`
-is the same queue with two places of its own and no cap.
+is the same queue with two places of its own and no cap. Inside a command that
+holds a place already, both run at once instead of queueing again.
 
 ## License
 

@@ -97,6 +97,19 @@ def test_heavy_keeps_the_code_and_caps_the_time():
     assert heavy("no-such-command").returncode == 127
 
 
+def test_a_nested_place_does_not_wait_for_itself(home):
+    slot = str(Path(HEAVY).with_name("gradle-slot"))
+    for outer, inner in ((HEAVY, HEAVY), (slot, HEAVY), (HEAVY, slot)):
+        done = subprocess.run([outer, inner, "sh", "-c", "exit 7"], check=False, timeout=20,
+                              env={**os.environ, "HEAVY_SLOTS": "1"})
+        assert done.returncode == 7
+
+
+def test_a_detached_run_does_not_inherit_the_place(monkeypatch):
+    monkeypatch.setenv("HEAVY_HELD", "1")
+    assert cli.wait(cli.start("held", ["sh", "-c", 'test -z "$HEAVY_HELD"'])).code == 0
+
+
 def test_heavy_runs_one_at_a_time_in_order(home):
     order = home / "order"
     ps = []
