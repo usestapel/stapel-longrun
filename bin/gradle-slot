@@ -1,0 +1,9 @@
+#!/bin/sh
+# gradle-slot: run one gradle command in one of two machine-wide slots.
+# usage: gradle-slot ./gradlew <args...>
+# Slot 1 is /tmp/stapel-gradle.lock, so direct `lockf -k` users still exclude it.
+# The second slot opens only while 25% of memory is free. No time cap unless HEAVY_MAX is set.
+# Never two builds in one worktree. Simulator and xcodebuild runs stay on `lockf -k /tmp/stapel-gradle.lock`: one at a time.
+HEAVY_NAME=gradle HEAVY_SLOTS=2 HEAVY_BASE=1 HEAVY_MAX=${HEAVY_MAX:-0}
+export HEAVY_NAME HEAVY_SLOTS HEAVY_BASE HEAVY_MAX
+exec "$(dirname "$0")/heavy" "$@"

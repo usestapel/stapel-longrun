@@ -1,0 +1,103 @@
+#!/bin/sh
+# heavy — run one heavy command in one of N machine-wide slots.
+# usage: heavy <command> [args...]
+# env:   HEAVY_SLOTS (default 3), HEAVY_MAX seconds per command (default 900, 0 = no cap)
+#        HEAVY_FIRST=1 goes ahead of ordinary waiters: keep it for urgent work,
+#        unless an ordinary one has waited HEAVY_PATIENCE seconds (default 1800)
+#        HEAVY_BASE slots (default 2) open always; the others only while at least
+#        HEAVY_MIN_FREE percent of memory is free (default 25)
+#        HEAVY_NAME picks the lock family (default heavy; the gradle wrapper uses its own)
+# order: first come, first served, by ticket file; tickets of dead waiters are dropped.
+# exit:  the command's own exit code; 124 if the time cap stopped it.
+case "${1:-}" in -h|--help) sed -n '2,/^# exit/s/^# \{0,1\}//p' "$0"; exit 0 ;; esac
+case "${1:--}" in -*) echo "usage: heavy <command> [args...]" >&2; exit 64 ;; esac
+slots=${HEAVY_SLOTS:-3}
+base=${HEAVY_BASE:-2}
+minfree=${HEAVY_MIN_FREE:-25}
+name=${HEAVY_NAME:-heavy}
+max=${HEAVY_MAX:-900}
+dir=${HEAVY_DIR:-/tmp}
+poll=${HEAVY_POLL:-15}
+queue=$dir/stapel-$name-queue
+mkdir -p "$queue" || exit 70
+marker=$(mktemp "${TMPDIR:-/tmp}/heavy-started.XXXXXX") || exit 70
+class=1; [ "${HEAVY_FIRST:-0}" = 1 ] && class=0
+stamp=$(perl -MTime::HiRes=time -e 'printf "%.6f", time')
+if [ "$class" = 0 ]; then
+  for t in "$queue"/1-*-*; do
+    [ -e "$t" ] || continue
+    s=${t##*/1-}; pid=${s##*-}; s=${s%%.*}
+    [ $((${stamp%%.*} - s)) -ge "${HEAVY_PATIENCE:-1800}" ] || break
+    case "$(ps -o command= -p "$pid" 2>/dev/null)" in *heavy*) class=1; break ;; esac
+  done
+fi
+ticket=$queue/$class-$stamp-$$
+trap 'rm -f "$ticket" "$marker"' EXIT
+trap 'exit 143' TERM
+trap 'exit 130' INT
+trap 'exit 129' HUP
+: > "$ticket" || exit 70
+told=0
+
+# Percent of memory free: macOS, then Linux; 0 when unknown, so extra slots stay shut.
+mem_free() {
+  if [ -r /proc/meminfo ]; then
+    awk '/^MemTotal/{t=$2} /^MemAvailable/{a=$2} END{print t ? int(100*a/t) : 0}' /proc/meminfo
+  else
+    /usr/sbin/sysctl -n kern.memorystatus_level 2>/dev/null || echo 0
+  fi
+}
+# Try a lock without waiting; exit 75 when it is taken. lockf on macOS, flock on Linux.
+try_lock() {
+  l=$1; shift
+  if [ -x /usr/bin/lockf ]; then /usr/bin/lockf -k -s -t 0 "$l" "$@"; else flock -n -o -E 75 "$l" "$@"; fi
+}
+
+# Number of live waiters ahead of this one.
+ahead() {
+  n=0
+  for t in "$queue"/*-*-*; do
+    [ "$t" = "$ticket" ] && break
+    [ -e "$t" ] || continue
+    pid=${t##*-}
+    case "$(ps -o command= -p "$pid" 2>/dev/null)" in
+      *heavy*) n=$((n + 1)) ;;
+      *) rm -f "$t" ;;
+    esac
+  done
+  echo "$n"
+}
+while :; do
+  # Only as many waiters as there are slots may try; the rest keep their place.
+  i=1
+  [ "$(ahead)" -lt "$slots" ] || i=$((slots + 1))
+  while [ "$i" -le "$slots" ]; do
+    if [ "$i" -eq 1 ]; then lock=$dir/stapel-$name.lock; else lock=$dir/stapel-$name-$i.lock; fi
+    if [ "$i" -gt "$base" ]; then
+      free=$(mem_free)
+      [ "${free:-0}" -ge "$minfree" ] || break
+    fi
+    export HEAVY_MARKER="$marker" HEAVY_TICKET="$ticket" HEAVY_MAX="$max"
+    try_lock "$lock" perl -e '
+      open(my $m, ">>", $ENV{HEAVY_MARKER}); print $m "x"; close($m); unlink $ENV{HEAVY_TICKET};
+      my $max = $ENV{HEAVY_MAX} + 0;
+      my $p = fork(); die "fork: $!" unless defined $p;
+      if (!$p) { setpgrp(0,0); exec @ARGV or exit 127 }
+      my $timed = 0;
+      $SIG{ALRM} = sub { $timed = 1; print STDERR "heavy: time cap ${max}s reached, stopping\n"; kill "TERM", -$p; sleep 10; kill "KILL", -$p };
+      $SIG{TERM} = $SIG{INT} = sub { kill "TERM", -$p };
+      alarm $max if $max > 0;
+      waitpid($p, 0);
+      exit 124 if $timed;
+      exit(($? & 127) ? 128 + ($? & 127) : $? >> 8);
+    ' -- "$@"
+    rc=$?
+    # A non-empty marker means the command actually ran in this slot.
+    [ -s "$marker" ] && exit $rc
+    # 75 = the slot is taken. Anything else means the start itself failed: never loop on it.
+    [ "$rc" -eq 75 ] || { echo "heavy: could not start the command (code $rc)" >&2; exit 70; }
+    i=$((i + 1))
+  done
+  [ "$told" -eq 0 ] && { echo "$name: no free slot of $slots, waiting" >&2; told=1; }
+  sleep "$poll"
+done
