@@ -92,7 +92,8 @@ def heavy(*args, **env):
 def test_heavy_keeps_the_code_and_caps_the_time():
     assert heavy("sh", "-c", "exit 7").returncode == 7
     assert heavy().returncode == 64
-    assert heavy("sleep", "30", HEAVY_MAX="1").returncode == 124
+    capped = heavy("sleep", "30", HEAVY_MAX="1")
+    assert capped.returncode == 124 and "HEAVY_MAX" in capped.stderr
     assert heavy("no-such-command").returncode == 127
 
 

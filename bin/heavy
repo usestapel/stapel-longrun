@@ -1,7 +1,7 @@
 #!/bin/sh
 # heavy — run one heavy command in one of N machine-wide slots.
 # usage: heavy <command> [args...]
-# env:   HEAVY_SLOTS (default 3), HEAVY_MAX seconds per command (default 900, 0 = no cap)
+# env:   HEAVY_SLOTS (default 3), HEAVY_MAX seconds per command (default 3600, 0 = no cap)
 #        HEAVY_FIRST=1 goes ahead of ordinary waiters: keep it for urgent work,
 #        unless an ordinary one has waited HEAVY_PATIENCE seconds (default 1800)
 #        HEAVY_BASE slots (default 2) open always; the others only while at least
@@ -15,7 +15,7 @@ slots=${HEAVY_SLOTS:-3}
 base=${HEAVY_BASE:-2}
 minfree=${HEAVY_MIN_FREE:-25}
 name=${HEAVY_NAME:-heavy}
-max=${HEAVY_MAX:-900}
+max=${HEAVY_MAX:-3600}
 dir=${HEAVY_DIR:-/tmp}
 poll=${HEAVY_POLL:-15}
 queue=$dir/stapel-$name-queue
@@ -84,7 +84,7 @@ while :; do
       my $p = fork(); die "fork: $!" unless defined $p;
       if (!$p) { setpgrp(0,0); exec @ARGV or exit 127 }
       my $timed = 0;
-      $SIG{ALRM} = sub { $timed = 1; print STDERR "heavy: time cap ${max}s reached, stopping\n"; kill "TERM", -$p; sleep 10; kill "KILL", -$p };
+      $SIG{ALRM} = sub { $timed = 1; print STDERR "heavy: time cap ${max}s reached, stopping; HEAVY_MAX=SECONDS raises it, 0 lifts it\n"; kill "TERM", -$p; sleep 10; kill "KILL", -$p };
       $SIG{TERM} = $SIG{INT} = sub { kill "TERM", -$p };
       alarm $max if $max > 0;
       waitpid($p, 0);

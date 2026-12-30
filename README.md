@@ -111,8 +111,10 @@ run at a time, first come, first served:
 longrun start suite --handoff handoff.md -- heavy pytest -q
 ```
 
-Settings are environment variables, listed by `heavy --help`. Mind the time cap:
-`HEAVY_MAX` is 900 seconds by default, exit code 124. `gradle-slot ./gradlew ...`
+Settings are environment variables, listed by `heavy --help`. One command may
+hold a place for an hour; then it is stopped with exit code 124. For a longer
+build set `HEAVY_MAX=7200` (seconds) or `HEAVY_MAX=0` (no cap) before `longrun`
+or `heavy`; waiting in the queue does not count. `gradle-slot ./gradlew ...`
 is the same queue with two places of its own and no cap.
 
 ## License
